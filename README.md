@@ -58,12 +58,12 @@ This separate experiment uses 13-band Sentinel-2 GeoTIFFs and the same image spl
 
 | Input channels | Val acc (mean of 2 seeds) | Test acc (s42 / s43, mean) | Test macro-F1 (mean) | Annual↔Permanent test errors | Train time |
 |---|---|---|---|---|---|
-| RGB from tif (control) | 0.9884 | 0.9879 / 0.9904 (0.9892) | 0.9887 | 11 / 10 | ~82 s |
+| RGB from tif (control) | 0.9884 | 0.9879 / 0.9904 (0.9891) | 0.9887 | 11 / 10 | ~83 s |
 | RGB + NDVI | 0.9896 | 0.9896 / 0.9923 (0.9910) | 0.9906 | 9 / 8 | ~87 s |
-| All 13 bands | **0.9903** | 0.9926 / 0.9926 (**0.9926**) | 0.9923 | **4 / 4** | ~97 s |
-| 13 bands + NDVI | 0.9897 | 0.9919 / 0.9923 (0.9921) | 0.9918 | 6 / 8 | ~100 s |
+| All 13 bands | **0.9902** | 0.9926 / 0.9926 (**0.9926**) | 0.9923 | **4 / 4** | ~97 s |
+| 13 bands + NDVI | 0.9896 | 0.9919 / 0.9923 (0.9921) | 0.9918 | 6 / 8 | ~99 s |
 
-All 13 bands improved mean test accuracy by about 0.34 percentage points over the GeoTIFF RGB control and cut crop-pair errors by more than half in both runs. NDVI alone added about 0.19 points, comparable to seed-to-seed variation. Adding NDVI to all 13 bands did not improve the mean. These comparisons cover only two seeds.
+Means are calculated from the unrounded [run metrics](reports/metrics/). All 13 bands improved mean test accuracy by about 0.35 percentage points over the GeoTIFF RGB control and cut crop-pair errors by more than half in both runs. NDVI alone added about 0.19 points, comparable to seed-to-seed variation. Adding NDVI to all 13 bands did not improve the mean. These comparisons cover only two seeds.
 
 ## Retrain on CUDA
 
