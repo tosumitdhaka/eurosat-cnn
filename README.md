@@ -1,8 +1,22 @@
+<div align="center">
+
 # EuroSAT land-use classification
 
-How much does fine-tuning buy you over a small CNN? On 4,050 held-out [EuroSAT](https://github.com/phelber/EuroSAT) tiles, a CNN trained from scratch reached **98.17% accuracy**. A fine-tuned ResNet-18 reached **98.77%**. Looking at which crops it confused led to seven more correct predictions, bringing the final RGB model to **98.94%**.
+**Compare a small CNN with a fine-tuned ResNet-18 on Sentinel-2 imagery.**
 
-[Explore the notebook](notebooks/eurosat_cnn.ipynb) · [Inspect the scores](reports/metrics/test_ledger.json) · [Try the API](#try-the-rgb-model-locally) · [Retrain](#retrain-on-cuda)
+[![EuroSAT RGB](https://img.shields.io/badge/EuroSAT-RGB-E8792A?style=flat)](#rgb-results)
+[![PyTorch](https://img.shields.io/badge/training-PyTorch-2563EB?style=flat)](#retrain-on-cuda)
+[![ONNX](https://img.shields.io/badge/inference-ONNX-16A34A?style=flat)](#try-the-rgb-model-locally)
+
+[![GitHub Stars](https://img.shields.io/github/stars/tosumitdhaka/eurosat-cnn?style=flat&logo=github&color=F59E0B)](https://github.com/tosumitdhaka/eurosat-cnn/stargazers)
+
+**[4,007/4,050 correct](reports/metrics/test_ledger.json)** · **98.94% RGB accuracy** · single-seed image split
+
+[Notebook](notebooks/eurosat_cnn.ipynb) · [Results](#rgb-results) · [Try the API](#try-the-rgb-model-locally) · [Retrain](#retrain-on-cuda)
+
+</div>
+
+How much does fine-tuning buy you over a small CNN? On 4,050 held-out [EuroSAT](https://github.com/phelber/EuroSAT) tiles, a CNN trained from scratch reached **98.17% accuracy**. A fine-tuned ResNet-18 reached **98.77%**. Looking at which crops it confused led to seven more correct predictions, bringing the final RGB model to **98.94%**.
 
 ![Test accuracy and macro-F1 for the baseline CNN, frozen ResNet-18, fine-tuned ResNet-18 and final RGB model](reports/figures/model_comparison.png)
 
