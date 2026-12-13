@@ -1,31 +1,60 @@
-# EuroSAT land-use classification (CNN) — eurosat-crop-cnn
+# EuroSAT land-use classification
 
-Classifying 64×64 Sentinel-2 RGB tiles (EuroSAT, 10 classes, 27,000 images) with three CNN set-ups, an error analysis with a validation-selected fix, Grad-CAM, ONNX export and a FastAPI/Docker service.
+How much does fine-tuning buy you over a small CNN? On 4,050 held-out [EuroSAT](https://github.com/phelber/EuroSAT) tiles, a CNN trained from scratch reached **98.17% accuracy**. A fine-tuned ResNet-18 reached **98.77%**. Looking at which crops it confused led to seven more correct predictions, bringing the final RGB model to **98.94%**.
 
-## Results (test set, 4,050 images, each final model scored once)
+[Explore the notebook](notebooks/eurosat_cnn.ipynb) · [Inspect the scores](reports/metrics/test_ledger.json) · [Try the API](#try-the-rgb-model-locally) · [Retrain](#retrain-on-cuda)
 
-| Model | Trainable params | Input | Test accuracy | Test macro-F1 | Train time |
-|---|---|---|---|---|---|
-| Baseline CNN (from scratch) | 1.18 M | 64 | 0.9817 | 0.9814 | 89 s |
-| ResNet-18, frozen backbone (head only) | 5 k | 128 | 0.9286 | 0.9255 | 52 s |
-| ResNet-18, fine-tuned | 11.2 M | 128 | 0.9877 | 0.9873 | 93 s |
-| ResNet-18, fine-tuned + error-analysis fix | 11.2 M | 224 | **0.9894** | **0.9891** | 218 s |
+![Test accuracy and macro-F1 for the baseline CNN, frozen ResNet-18, fine-tuned ResNet-18 and final RGB model](reports/figures/model_comparison.png)
 
-Validation numbers, per-class reports and full histories are in `reports/metrics/*.json`; logs in `logs/`; MLflow runs in `mlruns/`.
+## Try the RGB model locally
 
-**Error analysis.** On validation, the fine-tuned model's most confused pair was **AnnualCrop ↔ PermanentCrop** (15 errors). Candidate fixes were compared on validation only: 2× loss weight on the pair (11 errors), 224 px input (12), both (9, best). The combination was chosen, then scored on test: pair errors **16 → 11**, accuracy 0.9877 → 0.9894. This is a single-seed result on 4,050 images (a difference of 7 images overall), so treat the improvement as suggestive rather than statistically established; the fix also roughly doubles training time.
+The [FastAPI service](app/main.py) runs the bundled [ONNX model](models/eurosat_resnet18.onnx) on CPU. You need Docker and a checkout of this repository, but no GPU or training dataset. Run these commands from the repository root:
 
-Figures (`reports/figures/`): `confusion_matrix_before.png`, `confusion_matrix_after.png`, `gradcam.png`, `training_curves.png`, `model_comparison.png`.
+```sh
+docker build -t eurosat-api .
+docker run --rm -d --name eurosat-demo -p 127.0.0.1:8000:8000 eurosat-api
+```
 
-## Setup / protocol
-* Split: stratified 70/15/15 by class, seed 42 → 18,900 / 4,050 / 4,050 (`data/splits.csv`; own split, not the dataset's csvs).
-* All choices (best epoch, fix) use validation only. `src/evaluate.py` scores test once per model and refuses repeats (`reports/metrics/test_ledger.json`).
-* Hardware: RTX 5070 Laptop GPU (8 GB), Intel Core Ultra 9 275HX (24 threads), 31.4 GB RAM, Windows 11, torch 2.11.0+cu128, bf16 autocast.
-* The main table uses RGB jpgs only; the 13-band/NDVI stretch is reported separately below.
-* Models were trained once each (seed 42); no confidence intervals.
+Once the service starts, check its status. Expect `"status":"ok"` and the ten class names.
 
-## Stretch: NDVI and multispectral input (13-band GeoTIFFs)
-Same ResNet-18 fine-tuning recipe (128 px, 15 epochs), inputs built from the 13-band tifs (`src/bands.py`, `src/train_bands.py`). NDVI = (B08 − B04)/(B08 + B04). Two seeds (42, 43) per variant; every run scored on test once (`src/evaluate_bands.py`); "rgb_tif" is the control (RGB taken from the tifs, since tif and jpg radiometry differ).
+```sh
+curl http://127.0.0.1:8000/health
+```
+
+Replace `tile.jpg` with the path to an RGB satellite tile, or try the [interactive API](http://127.0.0.1:8000/docs).
+
+```sh
+curl -F "file=@tile.jpg" http://127.0.0.1:8000/predict
+```
+
+The response contains `prediction`, `confidence` and the three highest-scoring classes in `top`. Stop the disposable container with `docker stop eurosat-demo`.
+
+The [model metadata](models/meta.json) identifies the exported run as `fix_size224_pairw2`. The API uses RGB images, not 13-band GeoTIFFs. The original export check reported a maximum absolute PyTorch vs ONNX logit difference of about 7 × 10⁻⁷. The reported CPU inference time of roughly 9 ms per image excludes HTTP overhead.
+
+## RGB results
+
+The dataset contains 27,000 Sentinel-2 tiles, each 64 × 64 pixels, across ten land-use classes. The [split script](src/data.py) stratifies images by class with seed 42: **18,900 train / 4,050 validation / 4,050 test**. This is a custom image-level split, not the dataset's supplied CSV split or a geographic holdout. The results do not establish performance in unseen regions.
+
+| Model | Trainable parameters | Input size | Test accuracy | Test macro-F1 | Training time |
+|---|---:|---:|---:|---:|---:|
+| [CNN from scratch](reports/metrics/baseline_test.json) | 1.18 M | 64 px | 98.17% | 0.9814 | 89 s |
+| [ResNet-18, frozen backbone](reports/metrics/frozen_test.json) | 5,130 | 128 px | 92.86% | 0.9255 | 52 s |
+| [ResNet-18, fine-tuned](reports/metrics/finetune_test.json) | 11.2 M | 128 px | 98.77% | 0.9873 | 93 s |
+| [ResNet-18, fine-tuned with crop weighting](reports/metrics/fix_size224_pairw2_test.json) | 11.2 M | 224 px | **98.94%** | **0.9891** | 218 s |
+
+Each RGB model was trained once with seed 42. Best epochs and candidate fixes were selected on validation data. The [evaluation script](src/evaluate.py) records one test score per run name. Training times are from an RTX 5070 Laptop GPU (8 GB), Core Ultra 9 275HX, 31.4 GB RAM, Windows 11, PyTorch 2.11.0+cu128 and bfloat16 autocast.
+
+### Why weight two crop classes?
+
+The fine-tuned model mistook **AnnualCrop** for **PermanentCrop**, or vice versa, 15 times on validation. Doubling the loss weight for both classes reduced that count to 11. Increasing the input to 224 px alone reduced it to 12. Combining the changes gave the fewest validation errors on this pair: **9**.
+
+On test, crop-pair errors fell from **16 to 11**. Overall, the model classified **4,007 instead of 4,000** tiles correctly. Training took 218 seconds instead of 93. That small gain comes from a single seed, without confidence intervals.
+
+[Before](reports/figures/confusion_matrix_before.png) · [After](reports/figures/confusion_matrix_after.png) · [Grad-CAM examples](reports/figures/gradcam.png) · [Training curves](reports/figures/training_curves.png)
+
+## Do extra spectral bands help?
+
+This separate experiment uses 13-band Sentinel-2 GeoTIFFs and the same image split. Each ResNet-18 variant ran for 15 epochs at 128 px with seeds 42 and 43. **Compare against RGB extracted from the same GeoTIFFs**, not the JPEG results above: the radiometry differs. The [training script](src/train_bands.py) computes NDVI from near-infrared and red reflectance, (B08 − B04) / (B08 + B04), with an epsilon in the denominator.
 
 | Input channels | Val acc (mean of 2 seeds) | Test acc (s42 / s43, mean) | Test macro-F1 (mean) | Annual↔Permanent test errors | Train time |
 |---|---|---|---|---|---|
@@ -34,30 +63,39 @@ Same ResNet-18 fine-tuning recipe (128 px, 15 epochs), inputs built from the 13-
 | All 13 bands | **0.9903** | 0.9926 / 0.9926 (**0.9926**) | 0.9923 | **4 / 4** | ~97 s |
 | 13 bands + NDVI | 0.9897 | 0.9919 / 0.9923 (0.9921) | 0.9918 | 6 / 8 | ~100 s |
 
-Reading: NDVI alone adds about +0.2 pp over the RGB control; using all 13 bands adds about +0.3 pp and cuts the crop-pair confusion by more than half. Adding NDVI on top of 13 bands gives nothing (a ratio of two bands the network already sees). Seed-to-seed spread (~0.2 pp) is comparable to the NDVI-only gain, so that gain is suggestive; the 13-band gain and the crop-pair reduction are more consistent but still come from 2 seeds. Note these tif-based models are not the same data as the RGB jpg models above (the best jpg model, 0.9894, is not a like-for-like comparison). The deployed API still serves the RGB model.
+All 13 bands improved mean test accuracy by about 0.34 percentage points over the GeoTIFF RGB control and cut crop-pair errors by more than half in both runs. NDVI alone added about 0.19 points, comparable to seed-to-seed variation. Adding NDVI to all 13 bands did not improve the mean. These comparisons cover only two seeds.
 
-## Reproduce
-```bash
-python -m venv .venv && .venv/Scripts/activate
-pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
-pip install -r requirements-dev.txt
-# put EuroSAT RGB images in data/EuroSAT/<Class>/*.jpg
-python -m src.data                      # split
-python -m src.train --stage baseline
-python -m src.train --stage frozen
-python -m src.train --stage finetune
-python -m src.train --stage finetune --name fix_size224_pairw2 --size 224 --pair AnnualCrop PermanentCrop --pair-weight 2.0
-python -m src.evaluate baseline frozen finetune fix_size224_pairw2   # test, once
-python -m src.figures && python -m src.export
-pytest -q tests
+## Retrain on CUDA
+
+For a no-training walkthrough, start with the [executed notebook](notebooks/eurosat_cnn.ipynb), [saved metrics](reports/metrics/), [logs](logs/) and [experiment notes](docs/INTERVIEW_NOTES.md). The images, split CSV, NumPy input caches, PyTorch checkpoints and MLflow runs in `mlruns/` are generated or supplied locally.
+
+### 1. Set up an isolated checkout
+
+Use a fresh working copy for experiments. Training and evaluation write into the checkout. The scripts require CUDA with bfloat16 support; the commands below use the original CUDA 12.8 wheel index. Create a virtual environment with `python -m venv .venv`, then activate it with `source .venv/bin/activate` on Linux or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell.
+
+```sh
+python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r requirements-dev.txt
 ```
-The notebook `notebooks/eurosat_cnn.ipynb` is executed top to bottom and reads the saved artefacts.
 
-## Serve
-```bash
-docker build -t eurosat-api . && docker run -p 8000:8000 eurosat-api
-curl -F "file=@tile.jpg" localhost:8000/predict
+Download the RGB images from the [EuroSAT authors](https://github.com/phelber/EuroSAT). Arrange them as `data/EuroSAT/<Class>/*.jpg`. Run `python -m src.data` and check the counts above before training. Keep the input files and their ordering unchanged once the cache has been built.
+
+### 2. Train and evaluate fresh runs
+
+The [committed test ledger](reports/metrics/test_ledger.json) already contains the published run names. Reusing those names makes the evaluator refuse to score them again. The commands below use fresh names so that training does not overwrite the published reports. Run the evaluation only once, after fixing the model choices; it appends the new scores to your local ledger.
+
+```sh
+python -m src.train --stage baseline --name local_baseline
+python -m src.train --stage frozen --name local_frozen
+python -m src.train --stage finetune --name local_finetune
+python -m src.train --stage finetune --name local_final --size 224 --pair AnnualCrop PermanentCrop --pair-weight 2.0
+python -m src.evaluate local_baseline local_frozen local_finetune local_final
 ```
-Model: `models/eurosat_resnet18.onnx` (max logit difference vs PyTorch 7e-7; ~9 ms/image on CPU).
 
-Interview-style explanation of every step: `docs/INTERVIEW_NOTES.md`.
+Inspect `reports/metrics/local_*_test.json` and compare with the published figures. GPU results may vary. The [figure generator](src/figures.py) and [ONNX exporter](src/export.py) use the original model names. Before running `python -m src.figures` or `python -m src.export`, adapt the name references in your isolated copy to the new runs. These commands replace local figures and model files. Run `python -m pytest -q tests` to check the API with the current ONNX model.
+
+### 3. Optional: reproduce the GeoTIFF experiment
+
+The [band loader](src/bands.py) currently expects a machine-specific ZIP path and imports `tifffile`, which is not listed in the [development requirements](requirements-dev.txt). Install it separately with `python -m pip install tifffile`. In your local copy, set `ZIP` in `src/bands.py` to the EuroSAT archive containing `EuroSATallBands/<Class>/*.tif`. The loader uses the RGB split CSV to align the tiles.
+
+For each of `rgb_tif`, `rgb_ndvi`, `all13` and `all13_ndvi`, the original runs used seeds 42 and 43. The band scripts generate names from the variant and seed. For an independent reproduction, give those names a fresh prefix in your isolated copy of [the trainer](src/train_bands.py) and pass the resulting names to [the evaluator](src/evaluate_bands.py). Keep the published ledger intact.
