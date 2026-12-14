@@ -143,11 +143,13 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ### ONNX CPU Inference Benchmark (`models/eurosat_resnet18.onnx`)
 
 | Metric | Value | Notes |
-|---|---|---|
-| **Exported model size** | **42.65 MB** | `fix_size224_pairw2`, FP32 ONNX (`1×3×224×224`) |
+| --- | ---: | --- |
+| **Exported model size** | **42.65 MB** | `fix_size224_pairw2`, FP32 ONNX (1×3×224×224) |
 | **PyTorch vs ONNX parity** | **~7 × 10⁻⁷** | Max absolute logit difference on export check |
-| **CPU latency (Xeon 6985P-C, 2 vCPUs)** | **11.33 ms** median / **11.70 ms** p95 | 100-run `CPUExecutionProvider` benchmark, batch=1 (excludes HTTP) |
+| **CPU latency (Xeon 6985P-C, 2 vCPUs)** | **11.33 ms** median · 11.70 ms p95 | `CPUExecutionProvider`, batch 1 (excludes HTTP) |
 | **CPU latency (Core Ultra 9 275HX)** | **~9 ms** | Export-time reference measurement (excludes HTTP) |
+
+<sub>Xeon 6985P-C latency is measured over 100 runs with <code>CPUExecutionProvider</code> (batch 1).</sub>
 
 ---
 
